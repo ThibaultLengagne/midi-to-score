@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MIDI → Score</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/abcjs@6.4.4/abcjs-audio.css">
+<script src="https://cdn.jsdelivr.net/npm/@tonejs/midi@2.0.28/build/Midi.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/abcjs@6.4.4/dist/abcjs-basic-min.js"></script>
+<script src="convert.js"></script>
+<style>
+  :root { --accent: #4f46e5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f6f7fb; color: #1f2330; }
+  header { padding: 16px 28px; background: #fff; border-bottom: 1px solid #e5e7ef; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 20px; }
+  #info { font-size: 13px; color: #5b6075; }
+  .layout { display: grid; grid-template-columns: 300px 1fr; gap: 20px; padding: 20px; align-items: start; }
+  aside { background: #fff; border: 1px solid #e5e7ef; border-radius: 12px; padding: 16px; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #7a7f95; margin: 18px 0 8px; }
+  aside h2:first-child { margin-top: 0; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 7px 0; font-size: 14px; }
+  .row input[type=range] { width: 120px; }
+  .row output { width: 38px; text-align: right; font-variant-numeric: tabular-nums; color: #5b6075; font-size: 13px; }
+  .row select, .row input[type=text], .row input[type=number] { width: 110px; padding: 4px 6px; border-radius: 6px; border: 1px solid #c9ccda; font-size: 13px; }
+  .row input[type=color] { width: 40px; height: 26px; border: 0; background: none; padding: 0; }
+  .check { display: flex; gap: 8px; align-items: center; font-size: 14px; margin: 7px 0; }
+  #tracks .check small { color: #888; }
+  #drop { border: 2px dashed #b9bdd0; border-radius: 12px; background: #fff; padding: 28px; text-align: center; cursor: pointer; transition: .15s; margin-bottom: 16px; }
+  #drop.over { border-color: var(--accent); background: #eef0ff; }
+  #drop p { margin: 4px 0; color: #5b6075; }
+  #drop strong { color: var(--accent); }
+  .buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 13px; }
+  button.secondary { background: #e8e9f3; color: #1f2330; }
+  #audio { margin-bottom: 12px; }
+  #scroll { background: #fff; border-radius: 12px; border: 1px solid #e5e7ef; overflow: auto; display: none; }
+  #paper { padding: 16px; width: max-content; }
+  #error { color: #b42318; margin: 8px 0; }
+  .legend { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; font-size: 13px; }
+  .legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  #paper svg .abcjs-note.playing, #paper svg .abcjs-note.playing path { fill: #16a34a !important; }
+  .abcjs-cursor { stroke: #16a34a; stroke-width: 2; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } aside { position: static; max-height: none; } }
+  @media print {
+    header, aside, #drop, #audio { display: none !important; }
+    .layout { display: block; padding: 0; }
+    body { background: #fff; }
+    #scroll { border: 0; overflow: visible; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎼 MIDI → Score</h1>
+  <span id="legend"></span>
+  <span id="info"></span>
+</header>
+<div class="layout">
+  <aside>
+    <h2>Tracks</h2>
+    <div id="tracks"><p style="font-size:13px;color:#888;margin:0">Load a MIDI file first.</p></div>
+
+    <h2>Reading the MIDI</h2>
+    <div class="row">Time signature
+      <select id="timeSig"><option value="auto">Auto</option><option>2/4</option><option>3/4</option><option>4/4</option><option>2/2</option><option>3/8</option><option>6/8</option><option>9/8</option><option>12/8</option><option>5/4</option></select>
+    </div>
+    <div class="row">Pickup (16ths)<input id="pickup" type="text" placeholder="auto"></div>
+    <div class="row">Key
+      <select id="key"><option value="auto">Auto</option></select>
+    </div>
+    <div class="row">Quantize
+      <select id="grid"><option value="8">1/8</option><option value="16" selected>1/16</option><option value="32">1/32</option></select>
+    </div>
+    <label class="check"><input id="ornaments" type="checkbox" checked> Ornaments as grace notes / mordents</label>
+    <label class="check"><input id="tidyRests" type="checkbox" checked> Hide staccato gaps (16th rests)</label>
+    <label class="check"><input id="splitWide" type="checkbox" checked> Split wide single tracks into two staves</label>
+
+    <h2>Layout</h2>
+    <div class="row">Bars per line<input id="barsPerLine" type="range" min="1" max="12" step="1"><output></output></div>
+    <div class="row">Bar width (px)<input id="barWidth" type="range" min="80" max="500" step="10"><output></output></div>
+    <div class="row">Zoom<input id="zoom" type="range" min="0.5" max="2" step="0.05"><output></output></div>
+    <div class="row">Space between systems<input id="systemGap" type="range" min="0" max="80" step="2"><output></output></div>
+    <div class="row">Space between staves<input id="staffGap" type="range" min="20" max="120" step="2"><output></output></div>
+    <label class="check"><input id="barNumbers" type="checkbox"> Bar numbers</label>
+    <label class="check"><input id="fit" type="checkbox"> Fit score to window width</label>
+
+    <h2>Colours</h2>
+    <label class="check"><input id="colorHands" type="checkbox"> Colour the hands</label>
+    <div class="row">Right hand<input id="rightColor" type="color"></div>
+    <div class="row">Left hand<input id="leftColor" type="color"></div>
+
+    <div class="buttons">
+      <button id="print">Print / PDF</button>
+      <button id="dl" class="secondary">Download ABC</button>
+      <button id="reset" class="secondary">Reset settings</button>
+    </div>
+  </aside>
+
+  <main>
+    <div id="drop">
+      <p><strong>Drop a MIDI file here</strong> or click to choose one</p>
+      <p style="font-size:13px">.mid / .midi. The file stays in your browser.</p>
+      <input id="file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden>
+    </div>
+    <div id="error"></div>
+    <div id="audio"></div>
+    <div id="scroll"><div id="paper"></div></div>
+  </main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const DEFAULTS = {
+  timeSig: 'auto', pickup: '', key: 'auto', grid: '16', ornaments: true, tidyRests: true, splitWide: true,
+  barsPerLine: 4, barWidth: 220, zoom: 1, systemGap: 30, staffGap: 50, barNumbers: true, fit: false,
+  colorHands: true, rightColor: '#1d4ed8', leftColor: '#c2410c',
+};
+const KEYS = ['C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#', 'F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Cb'];
+const MINOR = ['A', 'E', 'B', 'F#', 'C#', 'G#', 'D#', 'A#', 'D', 'G', 'C', 'F', 'Bb', 'Eb', 'Ab'];
+KEYS.forEach(k => $('key').add(new Option(k + ' major', k)));
+MINOR.forEach(k => $('key').add(new Option(k + ' minor', k + 'm')));
+
+let settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('midiScoreSettings') || '{}') };
+let midi = null, fileName = '', currentAbc = '', synthControl = null, trackSel = null;
+
+function applySettingsToUi() {
+  Object.entries(settings).forEach(([k, v]) => {
+    const el = $(k); if (!el) return;
+    if (el.type === 'checkbox') el.checked = v; else el.value = v;
+    showOutput(el);
+  });
+}
+function showOutput(el) {
+  const out = el.parentElement.querySelector('output');
+  if (out && el.type === 'range') out.textContent = el.id === 'zoom' ? Math.round(el.value * 100) + '%' : el.value;
+}
+function readUi() {
+  Object.keys(DEFAULTS).forEach(k => {
+    const el = $(k);
+    settings[k] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value;
+  });
+  localStorage.setItem('midiScoreSettings', JSON.stringify(settings));
+}
+applySettingsToUi();
+
+// ---------- loading ----------
+const drop = $('drop'), input = $('file');
+drop.onclick = () => input.click();
+input.onchange = () => input.files[0] && loadFile(input.files[0]);
+['dragenter', 'dragover'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', ev => ev.dataTransfer.files[0] && loadFile(ev.dataTransfer.files[0]));
+
+async function loadFile(file) { load(await file.arrayBuffer(), file.name); }
+function load(buf, name) {
+  $('error').textContent = '';
+  try { midi = new Midi(buf); } catch (e) { $('error').textContent = 'Could not read this file as MIDI: ' + e.message; return; }
+  fileName = name.replace(/\.midi?$/i, '');
+  trackSel = null;
+  const tracks = $('tracks');
+  tracks.innerHTML = '';
+  midi.tracks.forEach((t, i) => {
+    if (!t.notes.length) return;
+    const label = t.name || t.instrument.name || 'Track ' + (i + 1);
+    const l = document.createElement('label');
+    l.className = 'check';
+    l.innerHTML = `<input type="checkbox" data-track="${i}" ${t.instrument.percussion ? '' : 'checked'}> ${escapeHtml(label)} <small>${t.notes.length} notes${t.instrument.percussion ? ', drums' : ''}</small>`;
+    tracks.appendChild(l);
+  });
+  drop.querySelector('p').innerHTML = `<strong>${escapeHtml(name)}</strong>: drop another file to replace it`;
+  render();
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+// ---------- rendering ----------
+async function render() {
+  if (!midi) return;
+  readUi();
+  const s = settings;
+  const tracks = [...document.querySelectorAll('#tracks input:checked')].map(i => +i.dataset.track);
+  const { abc, info } = MidiToAbc.midiToAbc(midi, {
+    tracks, grid: +s.grid, barsPerLine: s.barsPerLine, timeSig: s.timeSig, key: s.key,
+    pickup: s.pickup.trim() === '' ? 'auto' : +s.pickup, ornaments: s.ornaments, tidyRests: s.tidyRests,
+    splitWide: s.splitWide, barNumbers: s.barNumbers, colorHands: s.colorHands,
+    rightColor: s.rightColor, leftColor: s.leftColor, title: midi.name || fileName,
+  });
+  if (!abc) { $('scroll').style.display = 'none'; $('audio').innerHTML = ''; $('error').textContent = 'No tracks selected.'; return; }
+  $('error').textContent = '';
+  // Layout directives
+  currentAbc = abc.replace('\nK:', `\n%%staffsep ${s.systemGap + 46}\n%%sysstaffsep ${s.staffGap}\nK:`);
+  const hands = info.staves.some(x => x.hand);
+  $('legend').innerHTML = hands && s.colorHands
+    ? `<span class="legend"><i style="background:${s.rightColor}"></i>Right hand</span><span class="legend"><i style="background:${s.leftColor}"></i>Left hand</span>` : '';
+  $('info').textContent = `Detected: ${info.timeSig} · pickup ${info.pickup16 ? info.pickup16 + '/16' : 'none'} · ${info.key} · ♩ = ${info.bpm} · ${info.bars} bars`;
+
+  $('scroll').style.display = 'block';
+  const paper = $('paper');
+  // Width: clef + key + time signature + names, then one bar width per bar.
+  const staffwidth = 110 + s.barsPerLine * s.barWidth;
+  const opts = { add_classes: true, staffwidth, scale: s.zoom, paddingleft: 10, paddingright: 20 };
+  if (s.fit) { opts.responsive = 'resize'; paper.style.width = 'auto'; } else paper.style.width = 'max-content';
+  const visualObj = ABCJS.renderAbc('paper', currentAbc, opts)[0];
+  setupAudio(visualObj);
+}
+
+const cursorControl = {
+  onStart() {
+    const svg = document.querySelector('#paper svg');
+    const c = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    c.setAttribute('class', 'abcjs-cursor');
+    svg.appendChild(c);
+  },
+  onEvent(ev) {
+    document.querySelectorAll('#paper .playing').forEach(e => e.classList.remove('playing'));
+    (ev.elements || []).forEach(n => n.forEach(e => e.classList.add('playing')));
+    const c = document.querySelector('#paper .abcjs-cursor');
+    if (c) { c.setAttribute('x1', ev.left - 2); c.setAttribute('x2', ev.left - 2); c.setAttribute('y1', ev.top); c.setAttribute('y2', ev.top + ev.height); }
+  },
+  onFinished() {
+    document.querySelectorAll('#paper .playing').forEach(e => e.classList.remove('playing'));
+    const c = document.querySelector('#paper .abcjs-cursor'); if (c) c.remove();
+  },
+};
+async function setupAudio(visualObj) {
+  if (!ABCJS.synth.supportsAudio()) { $('audio').textContent = 'Audio playback is not supported in this browser.'; return; }
+  if (synthControl) synthControl.pause();
+  $('audio').innerHTML = '';
+  synthControl = new ABCJS.synth.SynthController();
+  synthControl.load('#audio', cursorControl, { displayRestart: true, displayPlay: true, displayProgress: true, displayWarp: true });
+  try { await synthControl.setTune(visualObj, false); } catch (e) { console.warn(e); }
+}
+
+// ---------- events ----------
+document.querySelectorAll('aside input, aside select').forEach(el => {
+  el.addEventListener('input', () => { showOutput(el); if (el.type === 'range' || el.type === 'color') schedule(); });
+  el.addEventListener('change', () => schedule());
+});
+let timer = null;
+function schedule() { clearTimeout(timer); timer = setTimeout(render, 120); }
+$('print').onclick = () => window.print();
+$('dl').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([currentAbc], { type: 'text/plain' }));
+  a.download = (fileName || 'score') + '.abc';
+  a.click();
+};
+$('reset').onclick = () => { settings = { ...DEFAULTS }; localStorage.removeItem('midiScoreSettings'); applySettingsToUi(); render(); };
+
+// ?src=path/to/file.mid loads a file from the server (handy for links and tests).
+const src = new URLSearchParams(location.search).get('src');
+if (src) fetch(src).then(r => r.arrayBuffer()).then(b => load(b, src.split('/').pop())).catch(e => ($('error').textContent = 'Could not load ' + src + ': ' + e.message));
+</script>
+</body>
+</html>
