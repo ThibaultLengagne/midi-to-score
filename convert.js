@@ -15,6 +15,57 @@
   const KK_MINOR = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
   const PC_OF = { C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5, 'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11, Cb: 11 };
 
+  // Common orchestra instruments. program: General MIDI program (0-based) for playback.
+  // transpose: semitones the part is written above the sounding pitch (B♭ clarinet +2, horn in F +7...).
+  // grand: two staves (keyboards, harp).
+  const INSTRUMENTS = [
+    { id: 'piano', name: 'Piano', group: 'Keyboards & harp', program: 0, grand: true },
+    { id: 'harpsichord', name: 'Harpsichord', group: 'Keyboards & harp', program: 6, grand: true },
+    { id: 'celesta', name: 'Celesta', group: 'Keyboards & harp', program: 8, grand: true, transpose: -12 },
+    { id: 'organ', name: 'Organ', group: 'Keyboards & harp', program: 19, grand: true },
+    { id: 'harp', name: 'Harp', group: 'Keyboards & harp', program: 46, grand: true },
+    { id: 'piccolo', name: 'Piccolo', group: 'Woodwinds', program: 72, clef: 'treble', transpose: -12 },
+    { id: 'flute', name: 'Flute', group: 'Woodwinds', program: 73, clef: 'treble' },
+    { id: 'oboe', name: 'Oboe', group: 'Woodwinds', program: 68, clef: 'treble' },
+    { id: 'english-horn', name: 'English horn', group: 'Woodwinds', program: 69, clef: 'treble', transpose: 7 },
+    { id: 'clarinet-bb', name: 'Clarinet in B♭', group: 'Woodwinds', program: 71, clef: 'treble', transpose: 2 },
+    { id: 'clarinet-a', name: 'Clarinet in A', group: 'Woodwinds', program: 71, clef: 'treble', transpose: 3 },
+    { id: 'bass-clarinet', name: 'Bass clarinet in B♭', group: 'Woodwinds', program: 71, clef: 'treble', transpose: 14 },
+    { id: 'bassoon', name: 'Bassoon', group: 'Woodwinds', program: 70, clef: 'bass' },
+    { id: 'contrabassoon', name: 'Contrabassoon', group: 'Woodwinds', program: 70, clef: 'bass', transpose: 12 },
+    { id: 'alto-sax', name: 'Alto saxophone', group: 'Woodwinds', program: 65, clef: 'treble', transpose: 9 },
+    { id: 'tenor-sax', name: 'Tenor saxophone', group: 'Woodwinds', program: 66, clef: 'treble', transpose: 14 },
+    { id: 'horn', name: 'Horn in F', group: 'Brass', program: 60, clef: 'treble', transpose: 7 },
+    { id: 'trumpet-bb', name: 'Trumpet in B♭', group: 'Brass', program: 56, clef: 'treble', transpose: 2 },
+    { id: 'trumpet-c', name: 'Trumpet in C', group: 'Brass', program: 56, clef: 'treble' },
+    { id: 'trombone', name: 'Trombone', group: 'Brass', program: 57, clef: 'bass' },
+    { id: 'bass-trombone', name: 'Bass trombone', group: 'Brass', program: 57, clef: 'bass' },
+    { id: 'tuba', name: 'Tuba', group: 'Brass', program: 58, clef: 'bass' },
+    { id: 'timpani', name: 'Timpani', group: 'Percussion', program: 47, clef: 'bass' },
+    { id: 'glockenspiel', name: 'Glockenspiel', group: 'Percussion', program: 9, clef: 'treble', transpose: -24 },
+    { id: 'xylophone', name: 'Xylophone', group: 'Percussion', program: 13, clef: 'treble', transpose: -12 },
+    { id: 'vibraphone', name: 'Vibraphone', group: 'Percussion', program: 11, clef: 'treble' },
+    { id: 'marimba', name: 'Marimba', group: 'Percussion', program: 12, grand: true },
+    { id: 'tubular-bells', name: 'Tubular bells', group: 'Percussion', program: 14, clef: 'treble' },
+    { id: 'violin', name: 'Violin', group: 'Strings', program: 40, clef: 'treble' },
+    { id: 'viola', name: 'Viola', group: 'Strings', program: 41, clef: 'alto' },
+    { id: 'cello', name: 'Cello', group: 'Strings', program: 42, clef: 'bass' },
+    { id: 'double-bass', name: 'Double bass', group: 'Strings', program: 43, clef: 'bass', transpose: 12 },
+    { id: 'guitar', name: 'Guitar', group: 'Strings', program: 24, clef: 'treble', transpose: 12 },
+    { id: 'soprano', name: 'Soprano', group: 'Voices', program: 52, clef: 'treble' },
+    { id: 'alto', name: 'Alto', group: 'Voices', program: 52, clef: 'treble' },
+    { id: 'tenor', name: 'Tenor', group: 'Voices', program: 52, clef: 'treble-8' },
+    { id: 'bass-voice', name: 'Bass', group: 'Voices', program: 52, clef: 'bass' },
+  ];
+  const INSTRUMENT_BY_ID = Object.fromEntries(INSTRUMENTS.map(i => [i.id, i]));
+  // Key signature of a part written `t` semitones above the concert key.
+  function transposeFifths(fifths, t) {
+    let f = fifths + mod(7 * t, 12);
+    while (f > 6) f -= 12;
+    while (f < -6) f += 12;
+    return f;
+  }
+
   const RH_RE = /(right|droite|rechte|destra|derecha|\br\.?\s?h\b|upper|treble|main\s*d)/i;
   const LH_RE = /(left|gauche|linke|sinistra|izquierda|\bl\.?\s?h\b|lower|main\s*g)/i;
 
@@ -289,28 +340,51 @@
   }
 
   // ---------- staves ----------
-  function buildStaves(midi, trackIdx, split) {
-    const tracks = trackIdx.map(i => ({ i, t: midi.tracks[i], name: clean(midi.tracks[i].name) || clean(midi.tracks[i].instrument.name) || 'Track ' + (i + 1) }));
+  function buildStaves(midi, trackIdx, split, choices = {}, transposed = true) {
+    const tracks = trackIdx.map(i => {
+      const t = midi.tracks[i];
+      const inst = INSTRUMENT_BY_ID[choices[i]] || null; // null: auto, as the file says
+      const fileName = clean(t.name) || clean(t.instrument.name) || 'Track ' + (i + 1);
+      return {
+        i, t, inst,
+        name: inst ? inst.name : fileName,
+        // keyboard: may be shown on two staves
+        keyboard: inst ? !!inst.grand : t.instrument.number <= 7 || (t.instrument.number >= 16 && t.instrument.number <= 23) || t.instrument.number === 46,
+        program: inst ? inst.program : t.instrument.percussion ? null : t.instrument.number,
+        transpose: inst && transposed ? inst.transpose || 0 : 0,
+      };
+    });
     const mean = t => avg(t.t.notes.map(n => n.midi));
-    let rh = tracks.find(t => RH_RE.test(t.name)), lh = tracks.find(t => LH_RE.test(t.name) && t !== rh);
-    if (!(rh && lh) && tracks.length === 2 && tracks.every(t => t.t.instrument.number <= 7)) {
+    const pairable = tracks.filter(t => t.keyboard);
+    const nameOf = t => clean(t.t.name);
+    let rh = pairable.find(t => RH_RE.test(nameOf(t))), lh = pairable.find(t => LH_RE.test(nameOf(t)) && t !== rh);
+    if (rh && lh && rh.inst && lh.inst && rh.inst !== lh.inst) rh = lh = null;
+    if (!(rh && lh) && tracks.length === 2 && pairable.length === 2 && tracks.every(t => (t.inst ? t.inst.id : t.t.instrument.number <= 7) === (tracks[0].inst ? tracks[0].inst.id : true))) {
       [rh, lh] = mean(tracks[0]) >= mean(tracks[1]) ? tracks : [tracks[1], tracks[0]];
     } else if (!(rh && lh)) { rh = lh = null; }
     const staves = [];
     tracks.forEach(tr => {
       if (tr === lh) return;
+      const common = tr => ({ program: tr.program, transpose: tr.transpose, instrument: tr.inst ? tr.inst.id : null, track: tr.i });
       if (tr === rh) {
-        staves.push({ id: 'RH', name: rh.name, clef: mean(rh) < 55 ? 'bass' : 'treble', notes: rh.t.notes, hand: 'R', pair: 'start' });
-        staves.push({ id: 'LH', name: lh.name, clef: mean(lh) > 64 ? 'treble' : 'bass', notes: lh.t.notes, hand: 'L', pair: 'end' });
+        const name = rh.inst ? rh.inst.name : rh.name;
+        staves.push({ ...common(rh), id: 'RH', name: rh.inst ? name : rh.name, clef: mean(rh) < 55 ? 'bass' : 'treble', notes: rh.t.notes, hand: 'R', pair: 'start' });
+        staves.push({ ...common(lh), id: 'LH', name: lh.inst ? '' : lh.name, clef: mean(lh) > 64 ? 'treble' : 'bass', notes: lh.t.notes, hand: 'L', pair: 'end' });
         return;
       }
       const notes = tr.t.notes;
       const low = notes.filter(n => n.midi < 60), high = notes.filter(n => n.midi >= 60);
-      if (split && low.length >= notes.length * 0.15 && high.length >= notes.length * 0.15) {
-        staves.push({ id: 'T' + tr.i + 'R', name: tr.name, clef: 'treble', notes: high, hand: 'R', pair: 'start' });
-        staves.push({ id: 'T' + tr.i + 'L', name: '', clef: 'bass', notes: low, hand: 'L', pair: 'end' });
+      // Two staves only when the part really spans both: enough notes well below and above middle C.
+      const wide = notes.filter(n => n.midi < 55).length >= notes.length * 0.15 && notes.filter(n => n.midi >= 62).length >= notes.length * 0.15;
+      if (tr.keyboard && (tr.inst ? tr.inst.grand : split) && wide) {
+        staves.push({ ...common(tr), id: 'T' + tr.i + 'R', name: tr.name, clef: 'treble', notes: high, hand: 'R', pair: 'start' });
+        staves.push({ ...common(tr), id: 'T' + tr.i + 'L', name: '', clef: 'bass', notes: low, hand: 'L', pair: 'end' });
+      } else if (!tr.inst && split && wide) {
+        staves.push({ ...common(tr), id: 'T' + tr.i + 'R', name: tr.name, clef: 'treble', notes: high, hand: 'R', pair: 'start' });
+        staves.push({ ...common(tr), id: 'T' + tr.i + 'L', name: '', clef: 'bass', notes: low, hand: 'L', pair: 'end' });
       } else {
-        staves.push({ id: 'T' + tr.i, name: tr.name, clef: mean(tr) < 57 ? 'bass' : 'treble', notes, hand: null });
+        const clef = tr.inst ? tr.inst.clef : mean(tr) < 57 ? 'bass' : 'treble';
+        staves.push({ ...common(tr), id: 'T' + tr.i, name: tr.name, clef, notes, hand: null });
       }
     });
     return staves;
@@ -334,7 +408,7 @@
     const per16 = grid / 16;
 
     // 2. staves + ornaments
-    const staves = buildStaves(midi, trackIdx, opts.splitWide !== false);
+    const staves = buildStaves(midi, trackIdx, opts.splitWide !== false, opts.instruments || {}, opts.transposed !== false);
     staves.forEach(st => {
       let src = st.notes, graces = new Map(), decos = new Map(), extend = new Map();
       if (opts.ornaments !== false) ({ keep: src, graces, decos, extend } = extractOrnaments(st.notes, unitTicks, g.t0));
@@ -344,7 +418,8 @@
         const endTick = extend.has(n) ? extend.get(n) : n.ticks + n.durationTicks;
         return { midi: n.midi, s, e: Math.max(s + 1, q(endTick)), grace: graceAt.get(s), deco: decos.get(n) };
       });
-      // graces whose target was quantized onto the same start as another chord note are attached above; mark them used
+      // Written pitch for transposing instruments (key detection below uses the sounding pitch).
+      st.written = st.q.map(n => ({ ...n, midi: n.midi + st.transpose, grace: n.grace && n.grace.map(m => m + st.transpose) }));
     });
 
     // 3. meter + pickup
@@ -392,7 +467,8 @@
     if (!bars.length) bars.push({ start: 0, len: BAR });
     const total = bars[bars.length - 1].start + bars[bars.length - 1].len;
     const allowed = allowedLengths(grid);
-    const rendered = staves.map(st => renderBars(toSegments(st.q, total, opts.tidyRests === false ? 0 : per16), bars, beatLen, phaseUnits, key, allowed));
+    const staffKey = st => (st.transpose ? keyFromFifths(transposeFifths(keyRes.fifths, st.transpose), keyRes.minor) : key);
+    const rendered = staves.map(st => renderBars(toSegments(st.written, total, opts.tidyRests === false ? 0 : per16), bars, beatLen, phaseUnits, staffKey(st), allowed));
 
     // 6. ABC text
     const secPerQuarter = midi.header.ticksToSeconds(g.t0 + g.u * 4) - midi.header.ticksToSeconds(g.t0);
@@ -410,7 +486,8 @@
     abc += 'Q:1/4=' + bpm + '\n';
     if (opts.barNumbers !== false) abc += '%%barnumbers 1\n';
     abc += '%%score ' + score.join(' ') + '\n';
-    staves.forEach(st => { abc += 'V:' + st.id + ' clef=' + st.clef + (st.name ? ' name="' + st.name + '"' : '') + '\n'; });
+    // transpose= only changes playback: the notes are already written at the instrument's pitch.
+    staves.forEach(st => { abc += 'V:' + st.id + ' clef=' + st.clef + (st.name ? ' name="' + st.name + '"' : '') + (st.transpose ? ' transpose=' + -st.transpose : '') + '\n'; });
     abc += 'K:' + key.abc + '\n';
     // lines: the pickup does not count as a bar
     const lines = [];
@@ -420,11 +497,15 @@
       lines.push([b, Math.min(bars.length, b + n)]);
       b += n;
     }
+    const perVoiceKeys = staves.some(st => st.transpose);
     lines.forEach(([from, to], li) => {
       staves.forEach((st, si) => {
         abc += 'V:' + st.id + '\n';
         if (li === 0 && si === 0 && bars[0].pickup) abc += '%%setbarnb 0\n'; // the pickup is bar 0
+        if (li === 0 && st.program !== null && st.program !== undefined) abc += '%%MIDI program ' + st.program + '\n';
         if (li === 0 && opts.colorHands !== false && st.hand) abc += '%%voicecolor "' + colors[st.hand] + '"\n';
+        // abcjs keeps one key for all staves: with transposing instruments, each voice line restates its own.
+        if (perVoiceKeys) abc += '[K:' + staffKey(st).abc + '] ';
         abc += rendered[si].slice(from, to).join(' | ') + (to === bars.length ? ' |]' : ' |') + '\n';
       });
     });
@@ -433,13 +514,13 @@
       abc,
       info: {
         timeSig: num + '/' + den, pickup16: phaseUnits / per16, key: key.label, bpm,
-        bars: bars.filter(x => !x.pickup).length, staves: staves.map(s => ({ id: s.id, name: s.name, hand: s.hand })),
+        bars: bars.filter(x => !x.pickup).length, staves: staves.map(s => ({ id: s.id, name: s.name, hand: s.hand, track: s.track, transpose: s.transpose })),
         gridFromFile: g.fromPpq, quarterTicks: +(g.u * 4).toFixed(2),
       },
     };
   }
 
-  const api = { midiToAbc };
+  const api = { midiToAbc, INSTRUMENTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MidiToAbc = api;
 })(this);

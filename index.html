@@ -26,6 +26,10 @@
   .row input[type=color] { width: 40px; height: 26px; border: 0; background: none; padding: 0; }
   .check { display: flex; gap: 8px; align-items: center; font-size: 14px; margin: 7px 0; }
   #tracks .check small { color: #888; }
+  .track { padding: 8px 0; border-bottom: 1px solid #eef0f5; }
+  .track:last-child { border-bottom: 0; }
+  .track .check { margin: 0 0 6px; }
+  .track select { width: 100%; padding: 5px 6px; border-radius: 6px; border: 1px solid #c9ccda; font-size: 13px; }
   #drop { border: 2px dashed #b9bdd0; border-radius: 12px; background: #fff; padding: 28px; text-align: center; cursor: pointer; transition: .15s; margin-bottom: 16px; }
   #drop.over { border-color: var(--accent); background: #eef0ff; }
   #drop p { margin: 4px 0; color: #5b6075; }
@@ -75,6 +79,7 @@
     <label class="check"><input id="ornaments" type="checkbox" checked> Ornaments as grace notes / mordents</label>
     <label class="check"><input id="tidyRests" type="checkbox" checked> Hide staccato gaps (16th rests)</label>
     <label class="check"><input id="splitWide" type="checkbox" checked> Split wide single tracks into two staves</label>
+    <label class="check" title="B♭ clarinet, horn in F, trumpet... are written at the pitch the player reads. Off: everything at sounding (concert) pitch."><input id="transposed" type="checkbox" checked> Transposed score (written pitch)</label>
 
     <h2>Layout</h2>
     <div class="row">Bars per line<input id="barsPerLine" type="range" min="1" max="12" step="1"><output></output></div>
@@ -113,7 +118,7 @@
 const $ = id => document.getElementById(id);
 const DEFAULTS = {
   timeSig: 'auto', pickup: '', key: 'auto', grid: '16', ornaments: true, tidyRests: true, splitWide: true,
-  barsPerLine: 4, barWidth: 220, zoom: 1, systemGap: 30, staffGap: 50, barNumbers: true, fit: false,
+  transposed: true, barsPerLine: 4, barWidth: 220, zoom: 1, systemGap: 30, staffGap: 50, barNumbers: true, fit: false,
   colorHands: true, rightColor: '#1d4ed8', leftColor: '#c2410c',
 };
 const KEYS = ['C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#', 'F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Cb'];
@@ -123,6 +128,21 @@ MINOR.forEach(k => $('key').add(new Option(k + ' minor', k + 'm')));
 
 let settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('midiScoreSettings') || '{}') };
 let midi = null, fileName = '', currentAbc = '', synthControl = null, trackSel = null;
+let instrumentChoices = {}; // track index -> instrument id ('' = as in the file)
+
+function instrumentSelect(trackIndex, fileInstrument) {
+  const sel = document.createElement('select');
+  sel.dataset.instrument = trackIndex;
+  sel.add(new Option('As in the file (' + fileInstrument + ')', ''));
+  const groups = {};
+  MidiToAbc.INSTRUMENTS.forEach(inst => {
+    if (!groups[inst.group]) { groups[inst.group] = document.createElement('optgroup'); groups[inst.group].label = inst.group; sel.appendChild(groups[inst.group]); }
+    groups[inst.group].appendChild(new Option(inst.name, inst.id));
+  });
+  sel.value = instrumentChoices[trackIndex] || '';
+  sel.addEventListener('change', () => { instrumentChoices[trackIndex] = sel.value; schedule(); });
+  return sel;
+}
 
 function applySettingsToUi() {
   Object.entries(settings).forEach(([k, v]) => {
@@ -153,20 +173,25 @@ input.onchange = () => input.files[0] && loadFile(input.files[0]);
 drop.addEventListener('drop', ev => ev.dataTransfer.files[0] && loadFile(ev.dataTransfer.files[0]));
 
 async function loadFile(file) { load(await file.arrayBuffer(), file.name); }
-function load(buf, name) {
+function load(buf, name, keepInstruments = false) {
   $('error').textContent = '';
   try { midi = new Midi(buf); } catch (e) { $('error').textContent = 'Could not read this file as MIDI: ' + e.message; return; }
   fileName = name.replace(/\.midi?$/i, '');
   trackSel = null;
+  if (!keepInstruments) instrumentChoices = {};
   const tracks = $('tracks');
   tracks.innerHTML = '';
   midi.tracks.forEach((t, i) => {
     if (!t.notes.length) return;
     const label = t.name || t.instrument.name || 'Track ' + (i + 1);
+    const row = document.createElement('div');
+    row.className = 'track';
     const l = document.createElement('label');
     l.className = 'check';
     l.innerHTML = `<input type="checkbox" data-track="${i}" ${t.instrument.percussion ? '' : 'checked'}> ${escapeHtml(label)} <small>${t.notes.length} notes${t.instrument.percussion ? ', drums' : ''}</small>`;
-    tracks.appendChild(l);
+    row.appendChild(l);
+    if (!t.instrument.percussion) row.appendChild(instrumentSelect(i, t.instrument.name));
+    tracks.appendChild(row);
   });
   drop.querySelector('p').innerHTML = `<strong>${escapeHtml(name)}</strong>: drop another file to replace it`;
   render();
@@ -178,11 +203,11 @@ async function render() {
   if (!midi) return;
   readUi();
   const s = settings;
-  const tracks = [...document.querySelectorAll('#tracks input:checked')].map(i => +i.dataset.track);
+  const tracks = [...document.querySelectorAll('#tracks input[type=checkbox]:checked')].map(i => +i.dataset.track);
   const { abc, info } = MidiToAbc.midiToAbc(midi, {
     tracks, grid: +s.grid, barsPerLine: s.barsPerLine, timeSig: s.timeSig, key: s.key,
     pickup: s.pickup.trim() === '' ? 'auto' : +s.pickup, ornaments: s.ornaments, tidyRests: s.tidyRests,
-    splitWide: s.splitWide, barNumbers: s.barNumbers, colorHands: s.colorHands,
+    splitWide: s.splitWide, transposed: s.transposed, instruments: instrumentChoices, barNumbers: s.barNumbers, colorHands: s.colorHands,
     rightColor: s.rightColor, leftColor: s.leftColor, title: midi.name || fileName,
   });
   if (!abc) { $('scroll').style.display = 'none'; $('audio').innerHTML = ''; $('error').textContent = 'No tracks selected.'; return; }
@@ -236,6 +261,7 @@ document.querySelectorAll('aside input, aside select').forEach(el => {
   el.addEventListener('input', () => { showOutput(el); if (el.type === 'range' || el.type === 'color') schedule(); });
   el.addEventListener('change', () => schedule());
 });
+$('tracks').addEventListener('change', e => { if (e.target.type === 'checkbox') schedule(); });
 let timer = null;
 function schedule() { clearTimeout(timer); timer = setTimeout(render, 120); }
 $('print').onclick = () => window.print();
@@ -248,8 +274,10 @@ $('dl').onclick = () => {
 $('reset').onclick = () => { settings = { ...DEFAULTS }; localStorage.removeItem('midiScoreSettings'); applySettingsToUi(); render(); };
 
 // ?src=path/to/file.mid loads a file from the server (handy for links and tests).
-const src = new URLSearchParams(location.search).get('src');
-if (src) fetch(src).then(r => r.arrayBuffer()).then(b => load(b, src.split('/').pop())).catch(e => ($('error').textContent = 'Could not load ' + src + ': ' + e.message));
+const params = new URLSearchParams(location.search);
+(params.get('instruments') || '').split(',').filter(Boolean).forEach(p => { const [t, id] = p.split(':'); instrumentChoices[t] = id; });
+const src = params.get('src');
+if (src) fetch(src).then(r => r.arrayBuffer()).then(b => load(b, src.split('/').pop(), true)).catch(e => ($('error').textContent = 'Could not load ' + src + ': ' + e.message));
 </script>
 </body>
 </html>
