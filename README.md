@@ -24,3 +24,7 @@ python3 -m http.server 8765
 ## Deploy
 
 Vercel: import the repository, framework preset "Other", no build command, output directory `.` (the root).
+
+## Credits
+
+The favicon's treble clef is the `clefs.G` glyph from [abcjs](https://github.com/paulrosen/abcjs) (MIT).
